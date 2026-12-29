@@ -256,6 +256,7 @@ lazy val e2eOtel4s = (projectMatrix in file("e2e-otel4s"))
       scalaPbRuntime % "protobuf",
       ceMunit % Test,
       otel4sOtelJavaTestkit % Test,
+      http4sOtel4sTraceServer % Test,
       otel4sSemconv % Test,
       "io.grpc" % "grpc-inprocess" % versions.grpc % Test
     ),

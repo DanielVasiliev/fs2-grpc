@@ -11,6 +11,7 @@ object Dependencies {
     val catsEffect = "3.7.1"
     val ceMunit = "2.2.1"
     val otel4s = "1.2.0"
+    val http4sOtel4s = "0.20.1"
 
     val sbtProtoc = "1.0.8"
 
@@ -30,6 +31,7 @@ object Dependencies {
   val ceMunit = "org.typelevel" %% "munit-cats-effect" % versions.ceMunit
   val grpcNetty = "io.grpc" % "grpc-netty-shaded" % versions.grpc
   val otel4sOtelJavaTestkit = "org.typelevel" %% "otel4s-oteljava-testkit" % versions.otel4s
+  val http4sOtel4sTraceServer = "org.http4s" %% "http4s-otel4s-middleware-trace-server" % versions.http4sOtel4s
 
   // Compiler & SBT Plugins
 
