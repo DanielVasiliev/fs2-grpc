@@ -29,7 +29,9 @@ object TextMapUpdaters {
   val asciiStringMetadataTextMapUpdater: TextMapUpdater[Metadata] =
     new TextMapUpdater[Metadata] {
       def updated(carrier: Metadata, key: String, value: String): Metadata = {
-        carrier.put(Metadata.Key.of(key, Metadata.ASCII_STRING_MARSHALLER), value)
+        val metadataKey = Metadata.Key.of(key, Metadata.ASCII_STRING_MARSHALLER)
+        val _ = carrier.removeAll(metadataKey)
+        carrier.put(metadataKey, value)
         carrier
       }
     }
