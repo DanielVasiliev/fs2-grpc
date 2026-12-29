@@ -25,7 +25,7 @@ import cats.effect.std.Dispatcher
 import cats.effect.{Async, IO, Ref, Resource}
 import fs2.Stream
 import fs2.grpc.client.ClientOptions
-import fs2.grpc.otel4s.trace.{TraceClientAspect, TraceServiceAspect}
+import fs2.grpc.otel4s.trace.{TextMapUpdaters, TraceClientAspect, TraceServiceAspect}
 import fs2.grpc.server.ServerOptions
 import fs2.grpc.syntax.all._
 import hello.world.test_service.{
@@ -54,6 +54,7 @@ import org.typelevel.otel4s.trace.{SpanContext, SpanKind, Tracer}
 import org.typelevel.otel4s.{Attribute, Attributes}
 
 import scala.concurrent.duration._
+import scala.jdk.CollectionConverters._
 
 class TraceAspectSuite extends CatsEffectSuite {
 
@@ -99,6 +100,26 @@ class TraceAspectSuite extends CatsEffectSuite {
     } yield ()
   }
 
+  withFixture("propagate the client span for client streaming calls") { fixture =>
+    for {
+      rootSpanContext <- IO.deferred[SpanContext]
+      _ <- fixture.tracer.span("root").use { span =>
+        rootSpanContext.complete(span.context) *>
+          fixture.client.clientStreaming(Stream.emit(TestRequest()), new Metadata())
+      }
+
+      traceContext <- rootSpanContext.get
+
+      _ <- fixture.assertTraces(
+        expectedSuccessfulTrace(
+          traceContext.traceIdHex,
+          TestServiceGrpc.METHOD_CLIENT_STREAMING.getFullMethodName,
+          "internal-handler:clientStreaming"
+        )
+      )
+    } yield ()
+  }
+
   withFixture("propagate the client span for bidirectional streaming calls") { fixture =>
     for {
       rootSpanContext <- IO.deferred[SpanContext]
@@ -117,6 +138,58 @@ class TraceAspectSuite extends CatsEffectSuite {
         )
       )
     } yield ()
+  }
+
+  withFixture("prefer the client span over trace context in forwarded metadata for unary calls") { fixture =>
+    for {
+      rootSpanContext <- IO.deferred[SpanContext]
+      _ <- fixture.tracer.span("root").use { span =>
+        rootSpanContext.complete(span.context) *>
+          fixture.client.noStreaming(TestRequest(), forwardedMetadata())
+      }
+
+      traceContext <- rootSpanContext.get
+
+      _ <- fixture.assertTraces(
+        expectedSuccessfulTrace(
+          traceContext.traceIdHex,
+          TestServiceGrpc.METHOD_NO_STREAMING.getFullMethodName,
+          "internal-handler:noStreaming"
+        )
+      )
+    } yield ()
+  }
+
+  withFixture("prefer the client span over trace context in forwarded metadata for streaming calls") { fixture =>
+    for {
+      rootSpanContext <- IO.deferred[SpanContext]
+      _ <- fixture.tracer.span("root").use { span =>
+        rootSpanContext.complete(span.context) *>
+          fixture.client.serverStreaming(TestRequest(), forwardedMetadata()).compile.drain
+      }
+
+      traceContext <- rootSpanContext.get
+
+      _ <- fixture.assertTraces(
+        expectedSuccessfulTrace(
+          traceContext.traceIdHex,
+          TestServiceGrpc.METHOD_SERVER_STREAMING.getFullMethodName,
+          "internal-handler:serverStreaming"
+        )
+      )
+    } yield ()
+  }
+
+  test("replace existing values when injecting into metadata") {
+    val key = Metadata.Key.of("traceparent", Metadata.ASCII_STRING_MARSHALLER)
+    val other = Metadata.Key.of("x-request-id", Metadata.ASCII_STRING_MARSHALLER)
+    val metadata = forwardedMetadata()
+    metadata.put(other, "42")
+
+    val updated = TextMapUpdaters.asciiStringMetadataTextMapUpdater.updated(metadata, "traceparent", "new")
+
+    assertEquals(updated.getAll(key).asScala.toList, List("new"))
+    assertEquals(updated.get(other), "42")
   }
 
   withFixture("propagate baggage to the unary handler") { fixture =>
@@ -412,6 +485,16 @@ class TraceAspectSuite extends CatsEffectSuite {
         )
       )
     )
+  }
+
+  // metadata of an incoming request that a service passes on to a downstream call
+  private def forwardedMetadata(): Metadata = {
+    val metadata = new Metadata()
+    metadata.put(
+      Metadata.Key.of("traceparent", Metadata.ASCII_STRING_MARSHALLER),
+      "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
+    )
+    metadata
   }
 
   private def withFixture[A](

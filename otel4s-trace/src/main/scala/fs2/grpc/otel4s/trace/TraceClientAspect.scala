@@ -107,9 +107,12 @@ private class TraceClientAspect[F[_]: MonadCancelThrow: Tracer](
     }
 
   private def propagate(callCtx: ClientCallContext[?, ?, Metadata]): F[Metadata] =
-    Tracer[F].propagate(new Metadata()).map { metadata =>
+    MonadCancelThrow[F].unit.flatMap { _ =>
+      // the caller's metadata may carry the trace context of another request, e.g. when a service forwards
+      // incoming metadata downstream. Injecting last lets the current context replace it
+      val metadata = new Metadata()
       metadata.merge(callCtx.ctx)
-      metadata
+      Tracer[F].propagate(metadata)
     }
 
   private def span(operation: AspectOperation, ctx: ClientCallContext[?, ?, Metadata]) =

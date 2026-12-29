@@ -145,6 +145,37 @@ def serviceAspect(implicit tracerProvider: TracerProvider[IO]) =
   TraceServiceAspect.create[IO]
 ```
 
+The aspects must be passed to the generated code explicitly. `stubResource` and `bindServiceResource` do not use them, so
+calls made that way are not traced and do not propagate the context. Use `mkClientFull` and `serviceFull` instead:
+
+```scala
+import cats.effect.{IO, Resource}
+import cats.effect.std.Dispatcher
+import fs2.grpc.client.ClientOptions
+import fs2.grpc.server.ServerOptions
+import io.grpc.{Channel, Metadata, ServerServiceDefinition}
+import org.typelevel.otel4s.trace.TracerProvider
+
+def tracedClient(channel: Channel)(implicit
+    tracerProvider: TracerProvider[IO]
+): Resource[IO, MyFs2Grpc[IO, Metadata]] =
+  for {
+    dispatcher <- Dispatcher.parallel[IO]
+    aspect <- Resource.eval(clientAspect)
+  } yield MyFs2Grpc.mkClientFull[IO, IO, Metadata](dispatcher, channel, aspect, ClientOptions.default)
+
+def tracedService(impl: MyFs2Grpc[IO, Metadata])(implicit
+    tracerProvider: TracerProvider[IO]
+): Resource[IO, ServerServiceDefinition] =
+  for {
+    dispatcher <- Dispatcher.parallel[IO]
+    aspect <- Resource.eval(serviceAspect)
+  } yield MyFs2Grpc.serviceFull[IO, IO, Metadata](dispatcher, impl, aspect, ServerOptions.default)
+```
+
+The client aspect injects the current context into the outgoing metadata. If the metadata passed to a call already
+contains trace context, for example because it was forwarded from an incoming request, the current context replaces it.
+
 Use `withServerAddress` when the logical server address is known. The aspect cannot infer it from the generated call
 context:
 
